@@ -16,9 +16,12 @@ import {
   MessageCircleQuestion,
   Loader2,
   ShieldCheck,
-  Scale
+  Scale,
+  User as UserIcon
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import type { HubConnection } from '@microsoft/signalr';
 
 export interface ClaimFlagDto {
   id?: string;
@@ -37,8 +40,12 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5115';
 export interface CommentData {
   id: string;
   userId: string;
+  username?: string;
   text: string;
   createdAt: string;
+  upvotesCount?: number;
+  downvotesCount?: number;
+  userVote?: 'up' | 'down' | null;
 }
 
 export interface ArticleData {
@@ -78,6 +85,7 @@ export interface ArticleData {
 
 interface ArticleCardProps {
   article: ArticleData;
+  connection?: HubConnection | null;
   isBookmarked?: boolean;
   onToggleBookmark?: (id: string) => void;
   onOpenModal?: (article: ArticleData) => void;
@@ -105,6 +113,7 @@ export function getSeverityBadge(severity: string = 'LOW') {
 
 export const ArticleCard: React.FC<ArticleCardProps> = ({
   article,
+  connection,
   isBookmarked = false,
   onToggleBookmark,
   onOpenModal,
@@ -122,7 +131,7 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
   // Uncontrolled input ref to prevent emulator double-typing
   const commentInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Synchronize counts directly with parent and real-time SignalR updates
+  // Synchronize counts with incoming props
   useEffect(() => {
     setUpvotes(article.upvotesCount);
     setDownvotes(article.downvotesCount);
@@ -137,6 +146,48 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
   useEffect(() => {
     setCommentsCount(article.commentsCount);
   }, [article.commentsCount]);
+
+  // SignalR: Real-time Comment Streaming & Votes
+  useEffect(() => {
+    if (!connection) return;
+
+    const handleCommentCreated = (incomingArticleId: string, newComment: any) => {
+      if (incomingArticleId.toLowerCase() === article.id.toLowerCase()) {
+        setComments((prev) => {
+          if (prev.some((c) => c.id.toLowerCase() === newComment.id.toLowerCase())) {
+            return prev;
+          }
+          return [newComment, ...prev];
+        });
+        setCommentsCount((count) => count + 1);
+      }
+    };
+
+    const handleCommentVoted = (
+      incomingArticleId: string,
+      commentId: string,
+      upvotesCount: number,
+      downvotesCount: number
+    ) => {
+      if (incomingArticleId.toLowerCase() === article.id.toLowerCase()) {
+        setComments((prev) =>
+          prev.map((c) =>
+            c.id.toLowerCase() === commentId.toLowerCase()
+              ? { ...c, upvotesCount, downvotesCount }
+              : c
+          )
+        );
+      }
+    };
+
+    connection.on('CommentCreated', handleCommentCreated);
+    connection.on('CommentVoted', handleCommentVoted);
+
+    return () => {
+      connection.off('CommentCreated', handleCommentCreated);
+      connection.off('CommentVoted', handleCommentVoted);
+    };
+  }, [connection, article.id]);
 
   const isOpinionArticle = article.isOpinion || article.category?.toLowerCase() === 'opinion';
   const netScore = upvotes - downvotes;
@@ -168,26 +219,31 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
 
     const voteTypeValue = nextVote === 'up' ? 1 : nextVote === 'down' ? -1 : 0;
     const activeUserId = (user as any).id || (user as any).userId;
+    const targetUrl = `${API_BASE_URL}/api/articles/${article.id}/vote`;
+    const token = (user as any).token || localStorage.getItem('token') || localStorage.getItem('jwt');
 
     try {
-      const token = (user as any).token || localStorage.getItem('token') || localStorage.getItem('jwt');
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      let data: any;
+      if (Capacitor.isNativePlatform()) {
+        const response = await CapacitorHttp.post({
+          url: targetUrl,
+          headers,
+          data: { userId: activeUserId, voteType: voteTypeValue }
+        });
+        data = response.data;
+      } else {
+        const res = await fetch(targetUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ userId: activeUserId, voteType: voteTypeValue }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        data = await res.json();
       }
 
-      const res = await fetch(`${API_BASE_URL}/api/articles/${article.id}/vote`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          userId: activeUserId,
-          voteType: voteTypeValue,
-        }),
-      });
-
-      if (!res.ok) throw new Error('Failed to record vote on server');
-
-      const data = await res.json();
       if (typeof data.upvotesCount === 'number' && typeof data.downvotesCount === 'number') {
         setUpvotes(data.upvotesCount);
         setDownvotes(data.downvotesCount);
@@ -210,11 +266,17 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
     setLoadingComments(true);
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/articles/${article.id}/comments`);
-      if (res.ok) {
-        const data = await res.json();
-        setComments(data);
+      const targetUrl = `${API_BASE_URL}/api/articles/${article.id}/comments`;
+      let data: CommentData[] = [];
+
+      if (Capacitor.isNativePlatform()) {
+        const res = await CapacitorHttp.get({ url: targetUrl });
+        data = res.data;
+      } else {
+        const res = await fetch(targetUrl);
+        if (res.ok) data = await res.json();
       }
+      setComments(data);
     } catch (err) {
       console.error('Failed to load comments:', err);
     } finally {
@@ -227,9 +289,7 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
     if (isSubmitting) return;
 
     const commentText = commentInputRef.current?.value?.trim() || '';
-    if (!commentText) {
-      return;
-    }
+    if (!commentText) return;
 
     if (!user) {
       if (setIsAuthModalOpen) setIsAuthModalOpen(true);
@@ -238,40 +298,141 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
 
     const activeUserId = (user as any).id || (user as any).userId;
     const token = (user as any).token || localStorage.getItem('token') || localStorage.getItem('jwt');
+    const targetUrl = `${API_BASE_URL}/api/articles/${article.id}/comments`;
 
     setIsSubmitting(true);
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      let savedComment: CommentData;
+      if (Capacitor.isNativePlatform()) {
+        const res = await CapacitorHttp.post({
+          url: targetUrl,
+          headers,
+          data: { userId: activeUserId, text: commentText }
+        });
+        if (res.status >= 300) throw new Error(`HTTP ${res.status}: ${JSON.stringify(res.data)}`);
+        savedComment = res.data;
+      } else {
+        const res = await fetch(targetUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ userId: activeUserId, text: commentText }),
+        });
+        if (!res.ok) {
+          const errBody = await res.text();
+          throw new Error(`HTTP ${res.status}: ${errBody}`);
+        }
+        savedComment = await res.json();
       }
 
-      const res = await fetch(`${API_BASE_URL}/api/articles/${article.id}/comments`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          userId: activeUserId,
-          text: commentText,
-        }),
+      setComments((prev) => {
+        if (prev.some((c) => c.id.toLowerCase() === savedComment.id.toLowerCase())) return prev;
+        return [savedComment, ...prev];
       });
 
-      if (res.ok) {
-        const savedComment = await res.json();
-        setComments((prev) => [savedComment, ...prev]);
-        if (commentInputRef.current) {
-          commentInputRef.current.value = '';
-        }
-        setCommentsCount((count) => count + 1);
-      } else {
-        const errorText = await res.text();
-        console.error('Server error posting comment:', res.status, errorText);
-        alert(`Failed to post comment (${res.status}): ${errorText || 'Server error'}`);
-      }
+      if (commentInputRef.current) commentInputRef.current.value = '';
+      setCommentsCount((count) => count + 1);
     } catch (err: any) {
       console.error('Failed to post comment:', err);
-      alert(`Network error: ${err.message || 'Could not reach server'}`);
+      alert(`Comment Error: ${err.message || 'Server rejected comment'}`);
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleVoteComment = async (commentId: string, voteDirection: 'up' | 'down') => {
+    if (!user) {
+      if (setIsAuthModalOpen) setIsAuthModalOpen(true);
+      return;
+    }
+
+    const targetComment = comments.find((c) => c.id === commentId);
+    if (!targetComment) return;
+
+    const currentVote = targetComment.userVote;
+    const isCancelling = currentVote === voteDirection;
+    const nextVoteType = isCancelling ? 0 : voteDirection === 'up' ? 1 : 2;
+
+    // Optimistic UI state calculation
+    const originalUpvotes = targetComment.upvotesCount || 0;
+    const originalDownvotes = targetComment.downvotesCount || 0;
+
+    let optimisticUpvotes = originalUpvotes;
+    let optimisticDownvotes = originalDownvotes;
+
+    if (currentVote === 'up') optimisticUpvotes = Math.max(0, optimisticUpvotes - 1);
+    if (currentVote === 'down') optimisticDownvotes = Math.max(0, optimisticDownvotes - 1);
+
+    if (!isCancelling) {
+      if (voteDirection === 'up') optimisticUpvotes++;
+      if (voteDirection === 'down') optimisticDownvotes++;
+    }
+
+    setComments((prev) =>
+      prev.map((c) =>
+        c.id === commentId
+          ? {
+              ...c,
+              userVote: isCancelling ? null : voteDirection,
+              upvotesCount: optimisticUpvotes,
+              downvotesCount: optimisticDownvotes,
+            }
+          : c
+      )
+    );
+
+    const activeUserId = (user as any).id || (user as any).userId;
+    const targetUrl = `${API_BASE_URL}/api/articles/${article.id}/comments/${commentId}/vote`;
+    const token = (user as any).token || localStorage.getItem('token') || localStorage.getItem('jwt');
+
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      let data: any;
+      if (Capacitor.isNativePlatform()) {
+        const response = await CapacitorHttp.post({
+          url: targetUrl,
+          headers,
+          data: { userId: activeUserId, voteType: nextVoteType },
+        });
+        data = response.data;
+      } else {
+        const res = await fetch(targetUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ userId: activeUserId, voteType: nextVoteType }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        data = await res.json();
+      }
+
+      if (typeof data.upvotesCount === 'number' && typeof data.downvotesCount === 'number') {
+        setComments((prev) =>
+          prev.map((c) =>
+            c.id === commentId
+              ? { ...c, upvotesCount: data.upvotesCount, downvotesCount: data.downvotesCount }
+              : c
+          )
+        );
+      }
+    } catch (err) {
+      console.error('Failed to vote comment, reverting state:', err);
+      // Revert optimistic changes
+      setComments((prev) =>
+        prev.map((c) =>
+          c.id === commentId
+            ? {
+                ...c,
+                userVote: currentVote,
+                upvotesCount: originalUpvotes,
+                downvotesCount: originalDownvotes,
+              }
+            : c
+        )
+      );
     }
   };
 
@@ -280,14 +441,14 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
 
   return (
     <div className="w-full max-w-2xl rounded-xl border border-gray-800/80 bg-[#0b0e14] text-gray-100 shadow-md hover:border-gray-700/80 transition flex flex-row overflow-hidden relative">
-      {/* Vote Sidebar */}
+      {/* Article Vote Sidebar */}
       <div className="w-11 bg-[#0e121a] flex flex-col items-center py-3 px-1 border-r border-gray-800/80 select-none flex-shrink-0">
         <button
           onClick={() => handleVote('up')}
           className={`p-1 rounded hover:bg-gray-800 transition ${
             userVote === 'up' ? 'text-orange-500 font-bold' : 'text-gray-400 hover:text-orange-500'
           }`}
-          aria-label="Upvote"
+          aria-label="Upvote Article"
         >
           <ArrowUp className="h-5 w-5" />
         </button>
@@ -305,7 +466,7 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
           className={`p-1 rounded hover:bg-gray-800 transition ${
             userVote === 'down' ? 'text-blue-500 font-bold' : 'text-gray-400 hover:text-blue-500'
           }`}
-          aria-label="Downvote"
+          aria-label="Downvote Article"
         >
           <ArrowDown className="h-5 w-5" />
         </button>
@@ -349,7 +510,7 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
               )}
             </div>
 
-            {/* Status & Actions */}
+            {/* Actions */}
             <div className="flex items-center gap-2">
               {article.isAnalyzing && (
                 <span className="flex items-center gap-1 text-[11px] font-medium text-amber-400 bg-amber-950/40 border border-amber-800/50 px-2 py-0.5 rounded-full">
@@ -374,7 +535,7 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
             </div>
           </div>
 
-          {/* Title & Optional Thumbnail */}
+          {/* Title & Thumbnail */}
           <div className="flex flex-col sm:flex-row gap-3 mb-2">
             <h2 className="text-base font-semibold leading-snug text-gray-100 hover:text-blue-400 flex-1">
               <span
@@ -397,7 +558,7 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
             )}
           </div>
 
-          {/* Article Description Summary */}
+          {/* Summary */}
           {article.summary && (
             <p className="mb-3 text-xs text-gray-400 leading-relaxed line-clamp-3">
               {article.summary}
@@ -436,7 +597,6 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
                 </button>
               </div>
 
-              {/* Number/Score Badge */}
               <div
                 className={`text-xs font-bold px-2 py-0.5 rounded border ${getScoreBadgeColor(
                   scores.overallScore,
@@ -447,7 +607,6 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
               </div>
             </div>
 
-            {/* Expanded Content */}
             {showReasoning && (
               <div className="pt-2.5 space-y-3">
                 {article.perspectiveSummary && (
@@ -464,7 +623,7 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
                   <div className="flex items-center gap-2 rounded-lg bg-purple-950/40 border border-purple-800/40 p-2 text-xs text-purple-200">
                     <MessageCircleQuestion className="h-4 w-4 text-purple-400 flex-shrink-0" />
                     <span>
-                      <strong>Opinion Piece:</strong> Evaluated on argumentation structure and evidence grounding rather than objective fact-checking.
+                      <strong>Opinion Piece:</strong> Evaluated on argumentation structure and evidence grounding.
                     </span>
                   </div>
                 )}
@@ -543,7 +702,7 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
           </div>
         ) : null}
 
-        {/* Claim Verifications Drawer */}
+        {/* Claim Flags Drawer */}
         {claimFlags.length > 0 && (
           <div className="my-2 rounded-lg border border-zinc-800 bg-zinc-950/60 p-2.5">
             <button
@@ -674,11 +833,12 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
                 >
                   Sign In
                 </button>
-                <span> via the top right button to post comments.</span>
+                <span> to participate in the conversation.</span>
               </div>
             )}
 
-            <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+            {/* Comment Stream */}
+            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
               {loadingComments ? (
                 <div className="text-center text-xs text-gray-500 py-3">Loading comments...</div>
               ) : comments.length === 0 ? (
@@ -686,15 +846,76 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
                   No comments yet. Be the first to comment!
                 </div>
               ) : (
-                comments.map((comment) => (
-                  <div key={comment.id} className="rounded-xl bg-[#12161f] p-2.5 text-xs border border-gray-800/50">
-                    <p className="text-gray-200">{comment.text}</p>
-                    <p className="mt-1 text-[10px] text-gray-500">
-                      {new Date(comment.createdAt).toLocaleDateString()} at{' '}
-                      {new Date(comment.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </p>
-                  </div>
-                ))
+                comments.map((comment) => {
+                  const commentScore = (comment.upvotesCount || 0) - (comment.downvotesCount || 0);
+
+                  return (
+                    <div
+                      key={comment.id}
+                      className="flex items-start gap-2.5 rounded-xl bg-[#12161f] p-2.5 text-xs border border-gray-800/50"
+                    >
+                      {/* Comment Vote Controls */}
+                      <div className="flex flex-col items-center select-none pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleVoteComment(comment.id, 'up')}
+                          className={`p-0.5 rounded hover:bg-gray-800 transition ${
+                            comment.userVote === 'up'
+                              ? 'text-orange-500'
+                              : 'text-gray-400 hover:text-orange-500'
+                          }`}
+                          aria-label="Upvote Comment"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+
+                        <span
+                          className={`text-[10px] font-bold ${
+                            comment.userVote === 'up'
+                              ? 'text-orange-500'
+                              : comment.userVote === 'down'
+                              ? 'text-blue-500'
+                              : 'text-gray-400'
+                          }`}
+                        >
+                          {commentScore}
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={() => handleVoteComment(comment.id, 'down')}
+                          className={`p-0.5 rounded hover:bg-gray-800 transition ${
+                            comment.userVote === 'down'
+                              ? 'text-blue-500'
+                              : 'text-gray-400 hover:text-blue-500'
+                          }`}
+                          aria-label="Downvote Comment"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      {/* Comment Body */}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-1.5 mb-1">
+                          <UserIcon className="h-3 w-3 text-gray-500" />
+                          <span className="font-semibold text-gray-300 text-[11px]">
+                            {comment.username || 'Community Member'}
+                          </span>
+                          <span className="text-[10px] text-gray-600">•</span>
+                          <span className="text-[10px] text-gray-500">
+                            {new Date(comment.createdAt).toLocaleTimeString([], {
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+
+                        <p className="text-gray-200 leading-relaxed break-words">{comment.text}</p>
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>

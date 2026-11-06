@@ -1,10 +1,48 @@
-'use client';
+﻿'use client';
 
-import { useEffect, useState, useRef, useCallback } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import * as signalR from '@microsoft/signalr';
 import { ArticleCard, ArticleData } from '@/components/ArticleCard';
+import { initializeAdMob } from '@/utils/admob';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5115';
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://api.newreachventure.com';
+
+// Inline Reddit-Style In-Feed Promoted Card
+function FeedAdCard({ index }: { index: number }) {
+  return (
+    <article className="w-full bg-[#0d111a] border border-gray-800/80 rounded-2xl p-4 shadow-sm hover:border-gray-700/80 transition flex flex-col gap-3">
+      {/* Header Badge */}
+      <div className="flex items-center justify-between text-xs text-gray-500">
+        <div className="flex items-center gap-2">
+          <span className="bg-amber-500/10 text-amber-400 border border-amber-500/20 text-[10px] font-bold px-2 py-0.5 rounded tracking-wide uppercase">
+            Promoted
+          </span>
+          <span className="text-gray-400 font-medium text-xs">Google AdMob Partner</span>
+        </div>
+        <span className="text-[10px] text-gray-600">Ad #{Math.floor(index / 4) + 1}</span>
+      </div>
+
+      {/* Ad Creative Canvas */}
+      <div className="w-full bg-[#07090e] border border-dashed border-gray-800 rounded-xl p-5 flex flex-col items-center justify-center text-center min-h-[140px]">
+        <div className="h-8 w-8 rounded-full bg-blue-500/10 text-blue-400 flex items-center justify-center text-sm mb-2">
+          📢
+        </div>
+        <h4 className="text-sm font-semibold text-gray-200">Featured Sponsored Placement</h4>
+        <p className="text-xs text-gray-500 mt-1 max-w-sm">
+          Relevant tools, products, and services curated for your news stream.
+        </p>
+      </div>
+
+      {/* Footer */}
+      <div className="flex items-center justify-between text-[11px] text-gray-500 pt-1 border-t border-gray-800/40">
+        <span>Sponsored Content</span>
+        <button className="text-blue-400 hover:text-blue-300 transition font-medium">
+          Learn More →
+        </button>
+      </div>
+    </article>
+  );
+}
 
 export default function Home() {
   const [articles, setArticles] = useState<ArticleData[]>([]);
@@ -15,6 +53,9 @@ export default function Home() {
   const [hasMore, setHasMore] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // SignalR Active Instance Reference
+  const [signalRConn, setSignalRConn] = useState<signalR.HubConnection | null>(null);
 
   // Bookmark & Modal State
   const [bookmarkedIds, setBookmarkedIds] = useState<Set<string>>(new Set());
@@ -35,6 +76,28 @@ export default function Home() {
   useEffect(() => { searchRef.current = searchQuery; }, [searchQuery]);
   useEffect(() => { pageRef.current = page; }, [page]);
   useEffect(() => { hasMoreRef.current = hasMore; }, [hasMore]);
+
+  // AdMob SDK Native Initialization
+  useEffect(() => {
+    let isCancelled = false;
+
+    async function startMobileAds() {
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        if (isCancelled) return;
+        await initializeAdMob();
+        console.log('[NewsScope] AdMob SDK initialized.');
+      } catch (err) {
+        console.warn('[NewsScope] AdMob SDK init warning:', err);
+      }
+    }
+
+    startMobileAds();
+
+    return () => {
+      isCancelled = true;
+    };
+  }, []);
 
   // Toggle article bookmark status
   const handleToggleBookmark = (id: string) => {
@@ -202,8 +265,11 @@ export default function Home() {
     const startConnection = async () => {
       try {
         await connection.start();
-        if (isMounted && categoryRef.current) {
-          await connection.invoke('JoinCategoryFeed', categoryRef.current);
+        if (isMounted) {
+          setSignalRConn(connection);
+          if (categoryRef.current) {
+            await connection.invoke('JoinCategoryFeed', categoryRef.current);
+          }
         }
       } catch (err: any) {
         const errorMessage = String(err?.message || '');
@@ -277,7 +343,7 @@ export default function Home() {
   }, [fetchArticles]);
 
   return (
-    <div className="min-h-screen bg-[#07090e] text-gray-100 flex flex-col font-sans">
+    <div className="min-h-screen bg-[#07090e] text-gray-100 flex flex-col font-sans pb-16 md:pb-0">
       {/* Main Content Layout Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr_320px] flex-1 max-w-[1500px] w-full mx-auto">
         {/* Left Sidebar: Feeds & Categories */}
@@ -407,17 +473,24 @@ export default function Home() {
             </div>
           )}
 
-          {/* Article Feed List */}
+          {/* Article Feed List with In-Feed Ads Every 4 Articles */}
           {articles.length > 0 && (
             <div className="flex flex-col gap-6">
-              {articles.map((article) => (
-                <ArticleCard
-                  key={article.id}
-                  article={article}
-                  isBookmarked={bookmarkedIds.has(article.id)}
-                  onToggleBookmark={handleToggleBookmark}
-                  onOpenModal={handleOpenModal}
-                />
+              {articles.map((article, index) => (
+                <React.Fragment key={article.id}>
+                  <ArticleCard
+                    article={article}
+                    connection={signalRConn}
+                    isBookmarked={bookmarkedIds.has(article.id)}
+                    onToggleBookmark={handleToggleBookmark}
+                    onOpenModal={handleOpenModal}
+                  />
+
+                  {/* Render inline ad card after every 4th article */}
+                  {(index + 1) % 4 === 0 && (
+                    <FeedAdCard index={index} />
+                  )}
+                </React.Fragment>
               ))}
             </div>
           )}
@@ -445,7 +518,7 @@ export default function Home() {
           )}
 
           {/* Infinite Scroll Sentinel */}
-          <div ref={observerTarget} className="h-16 w-full flex items-center justify-center my-4">
+          <div ref={observerTarget} className="h-20 w-full flex items-center justify-center my-4 pb-8">
             {loading && (
               <div className="text-center text-gray-500 text-sm animate-pulse">
                 Loading more articles...
@@ -560,6 +633,7 @@ export default function Home() {
             </div>
             <ArticleCard
               article={selectedArticle}
+              connection={signalRConn}
               isBookmarked={bookmarkedIds.has(selectedArticle.id)}
               onToggleBookmark={handleToggleBookmark}
             />
