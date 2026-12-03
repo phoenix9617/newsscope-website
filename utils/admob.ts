@@ -1,60 +1,77 @@
 import {
   AdMob,
-  BannerAdOptions,
-  BannerAdSize,
-  BannerAdPosition,
-  AdMobBannerEvents,
+  NativeAdFeed,
+  NativeAdTemplate,
 } from '@capacitor-community/admob';
 import { Capacitor } from '@capacitor/core';
 
-// Official Google sample adaptive banner ID for testing
-const TEST_BANNER_AD_ID = 'ca-app-pub-3940256099942544/6300978111';
+export const NATIVE_AD_ID = 'ca-app-pub-1976676482756822/5111160091';
+export const NATIVE_FEED_ID = 'newsscope-home-feed';
+
+let activeFeed: NativeAdFeed | null = null;
 
 export async function initializeAdMob(): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
 
   try {
     await AdMob.initialize({
-      testingDevices: ['EMULATOR'],
-      initializeForTesting: true,
+      initializeForTesting: false,
     });
-    console.log('AdMob initialized successfully');
+    console.log('[NewsScope] AdMob initialized successfully');
   } catch (error) {
-    console.error('AdMob initialization error:', error);
+    console.error('[NewsScope] AdMob initialization error:', error);
   }
 }
 
-export async function showBottomBanner(): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return;
-
-  const options: BannerAdOptions = {
-    adId: TEST_BANNER_AD_ID,
-    adSize: BannerAdSize.ADAPTIVE_BANNER,
-    position: BannerAdPosition.BOTTOM_CENTER,
-    margin: 0,
-    isTesting: true,
-  };
+export async function startNativeFeed(): Promise<NativeAdFeed | null> {
+  if (!Capacitor.isNativePlatform()) return null;
 
   try {
-    AdMob.addListener(AdMobBannerEvents.Loaded, () => {
-      console.log('AdMob adaptive banner loaded');
+    if (activeFeed) {
+      await activeFeed.destroy();
+      activeFeed = null;
+    }
+
+    activeFeed = await NativeAdFeed.create({
+      feedId: NATIVE_FEED_ID,
+      adId: NATIVE_AD_ID,
+      template: NativeAdTemplate.Medium,
+      androidScrollSnapshot: true,
+      isTesting: false,
     });
 
-    AdMob.addListener(AdMobBannerEvents.FailedToLoad, (err) => {
-      console.error('AdMob banner load error:', err);
-    });
-
-    await AdMob.showBanner(options);
+    console.log('[NewsScope] NativeAdFeed created');
+    return activeFeed;
   } catch (error) {
-    console.error('Failed to display banner ad:', error);
+    console.error('[NewsScope] Failed to create NativeAdFeed:', error);
+    return null;
   }
 }
 
-export async function hideBottomBanner(): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return;
+export async function pauseNativeFeed(): Promise<void> {
+  if (!activeFeed) return;
   try {
-    await AdMob.hideBanner();
+    await activeFeed.pause();
   } catch (error) {
-    console.error('Failed to hide banner ad:', error);
+    console.warn('[NewsScope] pauseNativeFeed warning:', error);
+  }
+}
+
+export async function resumeNativeFeed(): Promise<void> {
+  if (!activeFeed) return;
+  try {
+    await activeFeed.resume();
+  } catch (error) {
+    console.warn('[NewsScope] resumeNativeFeed warning:', error);
+  }
+}
+
+export async function destroyNativeFeed(): Promise<void> {
+  if (!activeFeed) return;
+  try {
+    await activeFeed.destroy();
+    activeFeed = null;
+  } catch (error) {
+    console.warn('[NewsScope] destroyNativeFeed warning:', error);
   }
 }

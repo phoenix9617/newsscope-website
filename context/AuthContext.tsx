@@ -8,6 +8,7 @@ export interface AuthUser {
   username: string;
   email: string;
   token: string;
+  accountType?: string;
 }
 
 interface AuthContextType {
@@ -37,7 +38,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const parsedUser: AuthUser = JSON.parse(saved);
         setUser(parsedUser);
-        
+
         // Ensure legacy token lookups remain synchronized
         if (parsedUser?.token) {
           localStorage.setItem('token', parsedUser.token);
@@ -45,7 +46,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
 
         // Validate token integrity against backend
-        validateSession(parsedUser.token);
+        validateSession(parsedUser);
       } catch {
         clearAuthStorage();
       }
@@ -53,26 +54,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setIsLoading(false);
   }, []);
 
-  const validateSession = async (token: string) => {
+  const validateSession = async (currentUser: AuthUser) => {
     try {
       const url = `${API_BASE_URL}/api/auth/me`;
       const headers = {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`
+        Authorization: `Bearer ${currentUser.token}`
       };
 
       let status = 200;
+      let data: { accountType?: string } | null = null;
 
       if (Capacitor.isNativePlatform()) {
         const res = await CapacitorHttp.get({ url, headers });
         status = res.status;
+        data = res.data ?? null;
       } else {
         const res = await fetch(url, { headers });
         status = res.status;
+        if (res.ok) {
+          data = await res.json();
+        }
       }
 
       if (status === 401 || status === 403) {
         logout();
+        return;
+      }
+
+      if (data?.accountType && data.accountType !== currentUser.accountType) {
+        const updatedUser: AuthUser = {
+          ...currentUser,
+          accountType: data.accountType
+        };
+        setUser(updatedUser);
+        if (typeof window !== 'undefined') {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedUser));
+        }
       }
     } catch (err) {
       // Offline fallback: keep cached session if network unreachable
@@ -88,11 +106,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const login = (data: AuthUser) => {
-    setUser(data);
+    const normalizedUser: AuthUser = {
+      ...data,
+      accountType: data.accountType || 'Reader'
+    };
+    setUser(normalizedUser);
     if (typeof window !== 'undefined') {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-      localStorage.setItem('token', data.token);
-      localStorage.setItem('jwt', data.token);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizedUser));
+      localStorage.setItem('token', normalizedUser.token);
+      localStorage.setItem('jwt', normalizedUser.token);
     }
     setIsAuthModalOpen(false);
   };

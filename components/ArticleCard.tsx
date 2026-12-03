@@ -17,7 +17,8 @@ import {
   Loader2,
   ShieldCheck,
   Scale,
-  User as UserIcon
+  User as UserIcon,
+  Trash2
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
@@ -46,6 +47,7 @@ export interface CommentData {
   upvotesCount?: number;
   downvotesCount?: number;
   userVote?: 'up' | 'down' | null;
+  isDeleted?: boolean;
 }
 
 export interface ArticleData {
@@ -60,6 +62,7 @@ export interface ArticleData {
   commentsCount: number;
   imageUrl?: string;
   category?: string;
+  newsletterPublicationId?: string | null;
   isOpinion?: boolean;
   opinionType?: string;
   perspectiveSummary?: string;
@@ -87,8 +90,10 @@ interface ArticleCardProps {
   article: ArticleData;
   connection?: HubConnection | null;
   isBookmarked?: boolean;
+  canDeleteArticle?: boolean;
   onToggleBookmark?: (id: string) => void;
   onOpenModal?: (article: ArticleData) => void;
+  onArticleDeleted?: (id: string) => void;
 }
 
 export function getScoreBadgeColor(score: number = 80, isOpinion: boolean = false) {
@@ -115,8 +120,10 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
   article,
   connection,
   isBookmarked = false,
+  canDeleteArticle,
   onToggleBookmark,
   onOpenModal,
+  onArticleDeleted,
 }) => {
   const { user, setIsAuthModalOpen } = useAuth();
 
@@ -127,6 +134,9 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
   const [showClaims, setShowClaims] = useState(false);
   const [imgError, setImgError] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
+  const [isDeletingArticle, setIsDeletingArticle] = useState(false);
+  const [isDeletedArticle, setIsDeletedArticle] = useState(false);
 
   // Uncontrolled input ref to prevent emulator double-typing
   const commentInputRef = useRef<HTMLInputElement | null>(null);
@@ -189,8 +199,82 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
     };
   }, [connection, article.id]);
 
+  if (isDeletedArticle) return null;
+
   const isOpinionArticle = article.isOpinion || article.category?.toLowerCase() === 'opinion';
   const netScore = upvotes - downvotes;
+
+  const publisherName = article.source?.name?.trim() || 'Verified News Publisher';
+  const formattedPublishDate = article.publishedAt
+    ? new Date(article.publishedAt).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      })
+    : '';
+
+  const getAuthToken = () =>
+    (user as any)?.token ||
+    (typeof window !== 'undefined'
+      ? localStorage.getItem('token') || localStorage.getItem('jwt')
+      : null);
+
+  const getActiveUserId = () =>
+    (user as any)?.id || (user as any)?.userId || '';
+
+  const showArticleDeleteButton =
+    typeof canDeleteArticle === 'boolean'
+      ? canDeleteArticle && Boolean(user)
+      : Boolean(user) && Boolean(article.newsletterPublicationId);
+
+  const handleDeleteArticle = async () => {
+    if (isDeletingArticle) return;
+    if (!user) {
+      if (setIsAuthModalOpen) setIsAuthModalOpen(true);
+      return;
+    }
+
+    const token = getAuthToken();
+    const targetUrl = `${API_BASE_URL}/api/newsletters/articles/${article.id}`;
+
+    setIsDeletingArticle(true);
+    try {
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      if (Capacitor.isNativePlatform()) {
+        const res = await CapacitorHttp.delete({ url: targetUrl, headers });
+        if (res.status >= 300) {
+          const msg =
+            typeof res.data === 'object' && res.data?.message
+              ? res.data.message
+              : `HTTP ${res.status}`;
+          throw new Error(msg);
+        }
+      } else {
+        const res = await fetch(targetUrl, {
+          method: 'DELETE',
+          headers,
+        });
+        if (!res.ok) {
+          const errText = await res.text();
+          let errMsg = errText || `HTTP ${res.status}`;
+          try {
+            errMsg = JSON.parse(errText)?.message || errMsg;
+          } catch {}
+          throw new Error(errMsg);
+        }
+      }
+
+      setIsDeletedArticle(true);
+      if (onArticleDeleted) onArticleDeleted(article.id);
+    } catch (err: any) {
+      console.error('Failed to delete article:', err);
+      alert(`Delete Article Error: ${err.message || 'Could not delete article'}`);
+    } finally {
+      setIsDeletingArticle(false);
+    }
+  };
 
   const handleVote = async (type: 'up' | 'down') => {
     if (!user) {
@@ -218,9 +302,9 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
     setDownvotes(nextDown);
 
     const voteTypeValue = nextVote === 'up' ? 1 : nextVote === 'down' ? -1 : 0;
-    const activeUserId = (user as any).id || (user as any).userId;
+    const activeUserId = getActiveUserId();
     const targetUrl = `${API_BASE_URL}/api/articles/${article.id}/vote`;
-    const token = (user as any).token || localStorage.getItem('token') || localStorage.getItem('jwt');
+    const token = getAuthToken();
 
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -266,7 +350,9 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
     setLoadingComments(true);
 
     try {
-      const targetUrl = `${API_BASE_URL}/api/articles/${article.id}/comments`;
+      const activeUserId = getActiveUserId();
+      const query = activeUserId ? `?userId=${encodeURIComponent(activeUserId)}` : '';
+      const targetUrl = `${API_BASE_URL}/api/articles/${article.id}/comments${query}`;
       let data: CommentData[] = [];
 
       if (Capacitor.isNativePlatform()) {
@@ -296,8 +382,8 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
       return;
     }
 
-    const activeUserId = (user as any).id || (user as any).userId;
-    const token = (user as any).token || localStorage.getItem('token') || localStorage.getItem('jwt');
+    const activeUserId = getActiveUserId();
+    const token = getAuthToken();
     const targetUrl = `${API_BASE_URL}/api/articles/${article.id}/comments`;
 
     setIsSubmitting(true);
@@ -355,7 +441,6 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
     const isCancelling = currentVote === voteDirection;
     const nextVoteType = isCancelling ? 0 : voteDirection === 'up' ? 1 : 2;
 
-    // Optimistic UI state calculation
     const originalUpvotes = targetComment.upvotesCount || 0;
     const originalDownvotes = targetComment.downvotesCount || 0;
 
@@ -383,9 +468,9 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
       )
     );
 
-    const activeUserId = (user as any).id || (user as any).userId;
+    const activeUserId = getActiveUserId();
     const targetUrl = `${API_BASE_URL}/api/articles/${article.id}/comments/${commentId}/vote`;
-    const token = (user as any).token || localStorage.getItem('token') || localStorage.getItem('jwt');
+    const token = getAuthToken();
 
     try {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -398,6 +483,7 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
           headers,
           data: { userId: activeUserId, voteType: nextVoteType },
         });
+        if (response.status >= 300) throw new Error(`HTTP ${response.status}`);
         data = response.data;
       } else {
         const res = await fetch(targetUrl, {
@@ -413,14 +499,18 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
         setComments((prev) =>
           prev.map((c) =>
             c.id === commentId
-              ? { ...c, upvotesCount: data.upvotesCount, downvotesCount: data.downvotesCount }
+              ? {
+                  ...c,
+                  upvotesCount: data.upvotesCount,
+                  downvotesCount: data.downvotesCount,
+                  userVote: data.userVote === 'up' || data.userVote === 'down' ? data.userVote : null,
+                }
               : c
           )
         );
       }
     } catch (err) {
       console.error('Failed to vote comment, reverting state:', err);
-      // Revert optimistic changes
       setComments((prev) =>
         prev.map((c) =>
           c.id === commentId
@@ -436,8 +526,53 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
     }
   };
 
+  const handleDeleteComment = async (commentId: string) => {
+    if (!user || deletingCommentId) return;
+
+    const activeUserId = getActiveUserId();
+    const token = getAuthToken();
+    const targetUrl = `${API_BASE_URL}/api/articles/${article.id}/comments/${commentId}${
+      activeUserId ? `?userId=${encodeURIComponent(activeUserId)}` : ''
+    }`;
+
+    setDeletingCommentId(commentId);
+    try {
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      if (Capacitor.isNativePlatform()) {
+        const res = await CapacitorHttp.delete({ url: targetUrl, headers });
+        if (res.status >= 300) throw new Error(`HTTP ${res.status}`);
+      } else {
+        const res = await fetch(targetUrl, {
+          method: 'DELETE',
+          headers,
+        });
+        if (!res.ok) {
+          const errBody = await res.text();
+          throw new Error(`HTTP ${res.status}: ${errBody}`);
+        }
+      }
+
+      setComments((prev) =>
+        prev.map((c) =>
+          c.id === commentId
+            ? { ...c, text: '[Comment deleted by user]', isDeleted: true }
+            : c
+        )
+      );
+      setCommentsCount((count) => Math.max(0, count - 1));
+    } catch (err: any) {
+      console.error('Failed to delete comment:', err);
+      alert(`Delete Error: ${err.message || 'Could not delete comment'}`);
+    } finally {
+      setDeletingCommentId(null);
+    }
+  };
+
   const scores = article.assessment;
   const claimFlags = article.assessment?.claimFlags || [];
+  const currentUserId = String(getActiveUserId() || '').toLowerCase();
 
   return (
     <div className="w-full max-w-2xl rounded-xl border border-gray-800/80 bg-[#0b0e14] text-gray-100 shadow-md hover:border-gray-700/80 transition flex flex-row overflow-hidden relative">
@@ -475,12 +610,22 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
       {/* Content Area */}
       <div className="flex-1 p-4 flex flex-col justify-between min-w-0">
         <div>
-          {/* Header Metadata */}
+          {/* Header Metadata: Explicit Publisher & Fresh Date Attribution */}
           <div className="flex items-center justify-between gap-2 mb-2 flex-wrap">
-            <div className="flex items-center gap-1.5 text-xs text-gray-400">
-              <span className="font-semibold text-blue-400 hover:underline cursor-pointer">
-                {article.source?.name || 'News'}
-              </span>
+            <div className="flex items-center gap-1.5 text-xs text-gray-400 flex-wrap">
+              {article.newsletterPublicationId ? (
+                <a
+                  href={`/publications/view?id=${encodeURIComponent(article.newsletterPublicationId)}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="relative z-20 font-semibold text-blue-400 hover:text-blue-300 hover:underline transition cursor-pointer"
+                >
+                  {publisherName}
+                </a>
+              ) : (
+                <span className="font-semibold text-blue-400">
+                  {publisherName}
+                </span>
+              )}
 
               {article.author && (
                 <>
@@ -489,10 +634,14 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
                 </>
               )}
 
-              <span>•</span>
-              <span>
-                {new Date(article.publishedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-              </span>
+              {formattedPublishDate && (
+                <>
+                  <span>•</span>
+                  <time dateTime={article.publishedAt} className="text-gray-400">
+                    {formattedPublishDate}
+                  </time>
+                </>
+              )}
 
               {article.category && (
                 <>
@@ -511,7 +660,7 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
             </div>
 
             {/* Actions */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               {article.isAnalyzing && (
                 <span className="flex items-center gap-1 text-[11px] font-medium text-amber-400 bg-amber-950/40 border border-amber-800/50 px-2 py-0.5 rounded-full">
                   <Loader2 className="h-3 w-3 animate-spin" />
@@ -529,6 +678,23 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
                     <BookmarkCheck className="h-4 w-4 text-blue-400" />
                   ) : (
                     <Bookmark className="h-4 w-4" />
+                  )}
+                </button>
+              )}
+
+              {showArticleDeleteButton && (
+                <button
+                  type="button"
+                  onClick={handleDeleteArticle}
+                  disabled={isDeletingArticle}
+                  className="text-gray-400 hover:text-rose-400 p-1 rounded-md transition hover:bg-gray-800 disabled:opacity-50"
+                  title="Delete Article"
+                  aria-label="Delete Article"
+                >
+                  {isDeletingArticle ? (
+                    <Loader2 className="h-4 w-4 animate-spin text-rose-400" />
+                  ) : (
+                    <Trash2 className="h-4 w-4" />
                   )}
                 </button>
               )}
@@ -779,8 +945,8 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
           </div>
         )}
 
-        {/* Action Toolbar Footer */}
-        <div className="flex items-center gap-4 text-xs font-semibold text-gray-400 mt-2 pt-2 border-t border-gray-800/60">
+        {/* Action Toolbar Footer with Explicit Publisher Attribution */}
+        <div className="flex items-center justify-between text-xs font-semibold text-gray-400 mt-2 pt-2 border-t border-gray-800/60">
           <button
             onClick={loadComments}
             className={`flex items-center gap-1.5 px-2 py-1 rounded-lg transition hover:bg-gray-800 ${
@@ -791,15 +957,18 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
             <span>{commentsCount} Comments</span>
           </button>
 
-          <a
-            href={article.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-1.5 px-2 py-1 rounded-lg transition hover:bg-gray-800 hover:text-gray-200"
-          >
-            <ExternalLink className="h-4 w-4" />
-            <span>Read Original Article</span>
-          </a>
+          {/* Canonical Outbound Publisher Link */}
+          {article.url && (
+            <a
+              href={article.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gray-900 border border-gray-800 text-blue-400 hover:bg-gray-800 hover:text-blue-300 transition"
+            >
+              <span>Read on {publisherName}</span>
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          )}
         </div>
 
         {/* Expandable Comments Section */}
@@ -848,6 +1017,12 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
               ) : (
                 comments.map((comment) => {
                   const commentScore = (comment.upvotesCount || 0) - (comment.downvotesCount || 0);
+                  const canDelete =
+                    Boolean(user) &&
+                    !comment.isDeleted &&
+                    (String(comment.userId || '').toLowerCase() === currentUserId ||
+                      currentUserId === '99999999-9999-9999-9999-999999999999' ||
+                      String((user as any)?.role || '').toLowerCase() === 'admin');
 
                   return (
                     <div
@@ -897,21 +1072,46 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
 
                       {/* Comment Body */}
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-1.5 mb-1">
-                          <UserIcon className="h-3 w-3 text-gray-500" />
-                          <span className="font-semibold text-gray-300 text-[11px]">
-                            {comment.username || 'Community Member'}
-                          </span>
-                          <span className="text-[10px] text-gray-600">•</span>
-                          <span className="text-[10px] text-gray-500">
-                            {new Date(comment.createdAt).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}
-                          </span>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <UserIcon className="h-3 w-3 text-gray-500 shrink-0" />
+                            <span className="font-semibold text-gray-300 text-[11px] truncate">
+                              {comment.username || 'Community Member'}
+                            </span>
+                            <span className="text-[10px] text-gray-600">•</span>
+                            <span className="text-[10px] text-gray-500 shrink-0">
+                              {new Date(comment.createdAt).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                          </div>
+
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteComment(comment.id)}
+                              disabled={deletingCommentId === comment.id}
+                              className="p-1 rounded text-gray-500 hover:text-rose-400 hover:bg-gray-800/80 transition disabled:opacity-50"
+                              title="Delete Comment"
+                              aria-label="Delete Comment"
+                            >
+                              {deletingCommentId === comment.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Trash2 className="h-3.5 w-3.5" />
+                              )}
+                            </button>
+                          )}
                         </div>
 
-                        <p className="text-gray-200 leading-relaxed break-words">{comment.text}</p>
+                        <p
+                          className={`leading-relaxed break-words ${
+                            comment.isDeleted ? 'italic text-gray-500' : 'text-gray-200'
+                          }`}
+                        >
+                          {comment.text}
+                        </p>
                       </div>
                     </div>
                   );

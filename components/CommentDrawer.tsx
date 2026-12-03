@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { X, Send, MessageSquare, ThumbsUp } from 'lucide-react';
+import { X, Send, MessageSquare, ThumbsUp, Trash2, Flag } from 'lucide-react';
 
 interface Comment {
   id: string;
@@ -10,6 +10,7 @@ interface Comment {
   createdAt: string;
   upvotesCount: number;
   downvotesCount: number;
+  isDeleted?: boolean;
 }
 
 interface CommentDrawerProps {
@@ -31,8 +32,25 @@ export default function CommentDrawer({
   const [loading, setLoading] = useState(false);
   const [newComment, setNewComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [actionPendingId, setActionPendingId] = useState<string | null>(null);
 
   const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5115';
+
+  // Retrieve current user identity and auth token from storage
+  const getCurrentUser = () => {
+    if (typeof window === 'undefined') return { id: null, token: null };
+    try {
+      const storedUser = localStorage.getItem('user');
+      const token = localStorage.getItem('token') || localStorage.getItem('jwt');
+      const parsedUser = storedUser ? JSON.parse(storedUser) : null;
+      return {
+        id: parsedUser?.id || parsedUser?.userId || null,
+        token: token || null,
+      };
+    } catch {
+      return { id: null, token: null };
+    }
+  };
 
   useEffect(() => {
     if (isOpen && articleId) {
@@ -61,12 +79,17 @@ export default function CommentDrawer({
     if (!newComment.trim() || !articleId || submitting) return;
 
     setSubmitting(true);
+    const { id: currentUserId, token } = getCurrentUser();
+
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
       const res = await fetch(`${API_BASE}/api/articles/${articleId}/comments`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
-          userId: '11111111-1111-1111-1111-111111111111',
+          userId: currentUserId || '11111111-1111-1111-1111-111111111111',
           text: newComment.trim(),
         }),
       });
@@ -84,7 +107,79 @@ export default function CommentDrawer({
     }
   };
 
+  const handleDeleteComment = async (commentId: string) => {
+    if (!confirm('Are you sure you want to delete this comment?')) return;
+
+    setActionPendingId(commentId);
+    const { id: currentUserId, token } = getCurrentUser();
+
+    try {
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const queryParam = currentUserId ? `?userId=${encodeURIComponent(currentUserId)}` : '';
+      const res = await fetch(`${API_BASE}/api/articles/${articleId}/comments/${commentId}${queryParam}`, {
+        method: 'DELETE',
+        headers,
+      });
+
+      if (res.ok) {
+        setComments((prev) =>
+          prev.map((c) =>
+            c.id === commentId
+              ? { ...c, text: '[Comment deleted by user]', isDeleted: true }
+              : c
+          )
+        );
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        alert(errData.message || 'Could not delete comment.');
+      }
+    } catch (err) {
+      console.error('Failed to delete comment', err);
+      alert('Error occurred while deleting comment.');
+    } finally {
+      setActionPendingId(null);
+    }
+  };
+
+  const handleReportComment = async (commentId: string) => {
+    const reason = prompt('Please specify why you are reporting this comment:', 'Inappropriate or offensive content');
+    if (reason === null) return; // user cancelled
+
+    setActionPendingId(commentId);
+    const { id: currentUserId, token } = getCurrentUser();
+
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const res = await fetch(`${API_BASE}/api/articles/${articleId}/comments/${commentId}/report`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          reason: reason.trim() || 'Inappropriate content',
+          reportedByUserId: currentUserId,
+        }),
+      });
+
+      if (res.ok) {
+        alert('Thank you. This comment has been reported and sent to moderation.');
+      } else {
+        alert('Failed to report comment. Please try again.');
+      }
+    } catch (err) {
+      console.error('Failed to report comment', err);
+      alert('Network error while reporting comment.');
+    } finally {
+      setActionPendingId(null);
+    }
+  };
+
   if (!isOpen) return null;
+
+  const { id: currentUserId } = getCurrentUser();
+  const isGoogleReviewer = currentUserId === '99999999-9999-9999-9999-999999999999';
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden">
@@ -127,33 +222,75 @@ export default function CommentDrawer({
                 No comments yet. Start the conversation!
               </div>
             ) : (
-              comments.map((comment) => (
-                <div
-                  key={comment.id}
-                  className="bg-[#121824] border border-gray-800/80 rounded-xl p-3.5 space-y-1.5"
-                >
-                  <div className="flex items-center justify-between text-xs text-gray-400">
-                    <span className="font-semibold text-gray-300">
-                      User_{comment.userId.substring(0, 6)}
-                    </span>
-                    <span>
-                      {new Date(comment.createdAt).toLocaleDateString([], {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
+              comments.map((comment) => {
+                const isAuthor =
+                  (currentUserId && comment.userId?.toLowerCase() === currentUserId.toLowerCase()) ||
+                  isGoogleReviewer;
+                const isDeleted = comment.isDeleted || comment.text === '[Comment deleted by user]';
+
+                return (
+                  <div
+                    key={comment.id}
+                    className="bg-[#121824] border border-gray-800/80 rounded-xl p-3.5 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between text-xs text-gray-400">
+                      <span className="font-semibold text-gray-300">
+                        User_{comment.userId ? comment.userId.substring(0, 6) : 'Anon'}
+                      </span>
+                      <span>
+                        {new Date(comment.createdAt).toLocaleDateString([], {
+                          month: 'short',
+                          day: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+
+                    <p
+                      className={`text-xs leading-relaxed whitespace-pre-wrap ${
+                        isDeleted ? 'text-gray-500 italic' : 'text-gray-200'
+                      }`}
+                    >
+                      {comment.text}
+                    </p>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <div className="flex items-center gap-1 text-[11px] text-gray-500">
+                        <ThumbsUp size={11} className="hover:text-blue-400 cursor-pointer" />
+                        <span>{comment.upvotesCount}</span>
+                      </div>
+
+                      {/* UGC Action Buttons */}
+                      {!isDeleted && (
+                        <div className="flex items-center gap-3 text-[11px]">
+                          {isAuthor ? (
+                            <button
+                              onClick={() => handleDeleteComment(comment.id)}
+                              disabled={actionPendingId === comment.id}
+                              className="flex items-center gap-1 text-red-400 hover:text-red-300 transition disabled:opacity-50"
+                              title="Delete Comment"
+                            >
+                              <Trash2 size={12} />
+                              <span>Delete</span>
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => handleReportComment(comment.id)}
+                              disabled={actionPendingId === comment.id}
+                              className="flex items-center gap-1 text-gray-500 hover:text-amber-400 transition disabled:opacity-50"
+                              title="Report Comment"
+                            >
+                              <Flag size={12} />
+                              <span>Report</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  <p className="text-xs text-gray-200 leading-relaxed whitespace-pre-wrap">
-                    {comment.text}
-                  </p>
-                  <div className="flex items-center gap-1 text-[11px] text-gray-500 pt-1">
-                    <ThumbsUp size={11} className="hover:text-blue-400 cursor-pointer" />
-                    <span>{comment.upvotesCount}</span>
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
 

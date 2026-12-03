@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { X, Lock, Mail, User as UserIcon, Loader2 } from 'lucide-react';
+import { X, Lock, Mail, User as UserIcon, Newspaper, Loader2 } from 'lucide-react';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5115';
@@ -13,15 +13,19 @@ export default function AuthModal() {
   const [username, setUsername] = useState('');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [accountType, setAccountType] = useState<'Reader' | 'Publisher'>('Reader');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
   if (!isAuthModalOpen) return null;
 
+  const isPublisher = accountType === 'Publisher';
+
   const resetForm = () => {
     setUsername('');
     setIdentifier('');
     setPassword('');
+    setAccountType('Reader');
     setError('');
     setLoading(false);
   };
@@ -41,7 +45,11 @@ export default function AuthModal() {
     const cleanPassword = password.trim();
 
     if (isRegister && (!cleanUsername || cleanUsername.length < 3)) {
-      setError('Username must be at least 3 characters.');
+      setError(
+        isPublisher
+          ? 'Publication name must be at least 3 characters.'
+          : 'Username must be at least 3 characters.'
+      );
       return;
     }
 
@@ -59,10 +67,9 @@ export default function AuthModal() {
 
     const endpoint = isRegister ? '/api/auth/register' : '/api/auth/login';
     const targetUrl = `${API_BASE_URL}${endpoint}`;
-    
-    // Backend expects 'email' for registration, and 'identifier' for login
-    const payload = isRegister 
-      ? { username: cleanUsername, email: cleanIdentifier, password: cleanPassword }
+
+    const payload = isRegister
+      ? { username: cleanUsername, email: cleanIdentifier, password: cleanPassword, accountType }
       : { identifier: cleanIdentifier, password: cleanPassword };
 
     try {
@@ -130,7 +137,9 @@ export default function AuthModal() {
         </h2>
         <p className="text-xs text-gray-400 mb-5">
           {isRegister
-            ? 'Join NewsScope to participate in discussions and track verified claims.'
+            ? isPublisher
+              ? 'Register your publication to publish issues and auto-import via RSS.'
+              : 'Join NewsScope to participate in discussions and track verified claims.'
             : 'Sign in to post comments and vote on articles.'}
         </p>
 
@@ -143,16 +152,54 @@ export default function AuthModal() {
         <form onSubmit={handleSubmit} className="space-y-3.5">
           {isRegister && (
             <div>
-              <label className="block text-[11px] font-semibold text-gray-300 mb-1">Username</label>
+              <label className="block text-[11px] font-semibold text-gray-300 mb-1.5">Account Type</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAccountType('Reader')}
+                  className={`rounded-xl border px-3 py-2 text-left transition ${
+                    accountType === 'Reader'
+                      ? 'border-blue-500 bg-blue-600/15 text-white'
+                      : 'border-gray-700/80 bg-[#141923] text-gray-400 hover:text-gray-200'
+                  }`}
+                >
+                  <div className="text-xs font-semibold">Reader</div>
+                  <div className="text-[10px] text-gray-400">Read, vote &amp; comment</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAccountType('Publisher')}
+                  className={`rounded-xl border px-3 py-2 text-left transition ${
+                    accountType === 'Publisher'
+                      ? 'border-blue-500 bg-blue-600/15 text-white'
+                      : 'border-gray-700/80 bg-[#141923] text-gray-400 hover:text-gray-200'
+                  }`}
+                >
+                  <div className="text-xs font-semibold">Publisher</div>
+                  <div className="text-[10px] text-gray-400">Publish &amp; auto-import</div>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {isRegister && (
+            <div>
+              <label className="block text-[11px] font-semibold text-gray-300 mb-1">
+                {isPublisher ? 'Publication Name' : 'Username'}
+              </label>
               <div className="relative">
-                <UserIcon className="absolute left-3 top-2.5 text-gray-500" size={16} />
+                {isPublisher ? (
+                  <Newspaper className="absolute left-3 top-2.5 text-gray-500" size={16} />
+                ) : (
+                  <UserIcon className="absolute left-3 top-2.5 text-gray-500" size={16} />
+                )}
                 <input
                   type="text"
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   className="w-full rounded-xl bg-[#141923] border border-gray-700/80 pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500 placeholder-gray-500"
-                  placeholder="e.g. newsreader"
+                  placeholder={isPublisher ? 'Publication' : 'e.g. newsreader'}
                 />
               </div>
             </div>
