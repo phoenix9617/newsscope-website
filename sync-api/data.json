@@ -1,0 +1,65 @@
+{
+  "posts": [
+    {
+      "id": "1",
+      "title": "US Politics: Senate Committee Advances Independent Media & Creator Transparency Bill",
+      "url": "https://example.com/us-politics-media-bill",
+      "sourceName": "Capitol Wire",
+      "author": "Policy Desk",
+      "topic": "US politics",
+      "publishedAt": "2h ago",
+      "isIndependentMedia": false,
+      "aiScore": 89,
+      "summary": "Lawmakers debated disclosure rules and open distribution standards for news aggregators and independent writers.",
+      "score": 48,
+      "commentCount": 1,
+      "hotRank": 96,
+      "baseScore": 48
+    },
+    {
+      "id": "2",
+      "title": "Why Independent Newsletter Writers Are Building Direct Reader Communities",
+      "url": "https://example.com/independent-newsletters",
+      "sourceName": "Direct Dispatch",
+      "author": "Independent Creator",
+      "topic": "Media & Creators",
+      "publishedAt": "3h ago",
+      "isIndependentMedia": true,
+      "aiScore": null,
+      "summary": "Creators share how cross-promotions and reader discussions help independent dispatches grow without ad algorithms.",
+      "score": 37,
+      "commentCount": 0,
+      "hotRank": 88,
+      "baseScore": 37
+    },
+    {
+      "id": "3",
+      "title": "US Politics: White House & State Agencies Release New Digital Infrastructure Guidance",
+      "url": "https://example.com/us-politics-infra",
+      "sourceName": "National Ledger",
+      "author": "Washington Bureau",
+      "topic": "US politics",
+      "publishedAt": "5h ago",
+      "isIndependentMedia": false,
+      "aiScore": 84,
+      "summary": "Federal guidance outlines timelines and compliance expectations for state and local digital modernization.",
+      "score": 29,
+      "commentCount": 0,
+      "hotRank": 76,
+      "baseScore": 29
+    }
+  ],
+  "commentsByPost": {
+    "1": [
+      {
+        "id": "c1",
+        "author": "Reader",
+        "body": "Good summary of the committee markup—curious to see if amendments change the timeline.",
+        "createdAt": "1h ago"
+      }
+    ]
+  },
+  "votesByUser": {},
+  "savedByUser": {},
+  "importedFeeds": []
+}
