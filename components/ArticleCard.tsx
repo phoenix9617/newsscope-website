@@ -575,7 +575,7 @@ export const ArticleCard: React.FC<ArticleCardProps> = ({
   const currentUserId = String(getActiveUserId() || '').toLowerCase();
 
   return (
-    <div className="w-full max-w-2xl rounded-xl border border-gray-800/80 bg-[#0b0e14] text-gray-100 shadow-md hover:border-gray-700/80 transition flex flex-row overflow-hidden relative">
+    <div className="w-full rounded-xl border border-gray-800/80 bg-[#0b0e14] text-gray-100 shadow-md hover:border-gray-700/80 transition flex flex-row overflow-hidden relative">
       {/* Article Vote Sidebar */}
       <div className="w-11 bg-[#0e121a] flex flex-col items-center py-3 px-1 border-r border-gray-800/80 select-none flex-shrink-0">
         <button

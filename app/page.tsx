@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import * as signalR from '@microsoft/signalr';
@@ -32,27 +32,27 @@ declare global {
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5115';
 
 const FEEDS_LIST = [
-  { label: 'Home', icon: '🏠', tab: 'trending' },
-  { label: 'Trending', icon: '🔥', tab: 'trending' },
-  { label: 'AI Scored', icon: '✨', tab: 'ai-scored' },
-  { label: 'New', icon: '⏱️', tab: 'new' },
-  { label: 'Top', icon: '📈', tab: 'top' },
-  { label: 'Most Discussed', icon: '💬', tab: 'discussed' },
-  { label: 'Opinion', icon: '💭', tab: 'opinion' },
+  { label: 'Home', icon: '??', tab: 'trending' },
+  { label: 'Trending', icon: '??', tab: 'trending' },
+  { label: 'AI Scored', icon: '?', tab: 'ai-scored' },
+  { label: 'New', icon: '??', tab: 'new' },
+  { label: 'Top', icon: '??', tab: 'top' },
+  { label: 'Most Discussed', icon: '??', tab: 'discussed' },
+  { label: 'Opinion', icon: '??', tab: 'opinion' },
 ];
 
 const CATEGORIES_LIST = [
-  { label: 'Newsletters', icon: '📰' },
-  { label: 'World', icon: '🌐' },
-  { label: 'Politics', icon: '🏛️' },
-  { label: 'Technology', icon: '💻' },
-  { label: 'Business', icon: '💼' },
-  { label: 'Health', icon: '🩺' },
-  { label: 'Science', icon: '🔬' },
-  { label: 'Environment', icon: '🌱' },
-  { label: 'Sports', icon: '⚽' },
-  { label: 'Entertainment', icon: '🎬' },
-  { label: 'Lifestyle', icon: '🎨' },
+  { label: 'Newsletters', icon: '??' },
+  { label: 'World', icon: '??' },
+  { label: 'Politics', icon: '???' },
+  { label: 'Technology', icon: '??' },
+  { label: 'Business', icon: '??' },
+  { label: 'Health', icon: '??' },
+  { label: 'Science', icon: '??' },
+  { label: 'Environment', icon: '??' },
+  { label: 'Sports', icon: '?' },
+  { label: 'Entertainment', icon: '??' },
+  { label: 'Lifestyle', icon: '??' },
 ];
 
 const TOP_TODAY_LIST = [
@@ -156,7 +156,7 @@ function FeedAdCard({ index }: { index: number }) {
 
       <div className="w-full bg-[#07090e] border border-dashed border-gray-800 rounded-xl p-5 flex flex-col items-center justify-center text-center min-h-[140px]">
         <div className="h-8 w-8 rounded-full bg-blue-500/10 text-blue-400 flex items-center justify-center text-sm mb-2">
-          📢
+          ??
         </div>
         <h4 className="text-sm font-semibold text-gray-200">Featured Sponsored Placement</h4>
         <p className="text-xs text-gray-500 mt-1 max-w-sm">
@@ -167,7 +167,7 @@ function FeedAdCard({ index }: { index: number }) {
       <div className="flex items-center justify-between text-[11px] text-gray-500 pt-1 border-t border-gray-800/40">
         <span>Sponsored Content</span>
         <button className="text-blue-400 hover:text-blue-300 transition font-medium">
-          Learn More →
+          Learn More ?
         </button>
       </div>
     </article>
@@ -551,7 +551,7 @@ export default function Home() {
                 <p className="text-gray-300 group-hover:text-blue-400 transition leading-snug line-clamp-2 text-xs">
                   {item.title}
                 </p>
-                <span className="text-[10px] text-gray-500 mt-1 inline-block">💬 {item.score}</span>
+                <span className="text-[10px] text-gray-500 mt-1 inline-block">?? {item.score}</span>
               </div>
             </div>
           ))}
@@ -598,7 +598,7 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-[#07090e] text-gray-100 flex flex-col font-sans pb-16 md:pb-0">
-      <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr_320px] flex-1 max-w-[1500px] w-full mx-auto">
+      <div className="grid grid-cols-1 lg:grid-cols-[230px_minmax(0,1fr)_310px] flex-1 w-full">
         {/* Desktop Left Sidebar */}
         <aside className="hidden lg:block border-r border-gray-800/60 p-4 space-y-6 sticky top-14 h-[calc(100vh-3.5rem)] overflow-y-auto">
           <div className="space-y-1">
@@ -643,7 +643,7 @@ export default function Home() {
         </aside>
 
         {/* Center Column */}
-        <main className="p-4 md:p-6 overflow-y-auto">
+        <main className="py-4 px-3 md:py-5 md:px-4 overflow-y-auto">
           {/* Mobile Search Bar */}
           <div className="mb-3 block md:hidden">
             <form
@@ -672,7 +672,7 @@ export default function Home() {
               onClick={() => setMobileFeedsOpen(true)}
               className="flex items-center gap-2 bg-[#12161f] hover:bg-gray-800 border border-gray-800 text-gray-200 px-3 py-2 rounded-xl text-xs font-semibold transition"
             >
-              <span>☰</span>
+              <span>?</span>
               <span>{category ? `Category: ${category}` : 'Feeds & Categories'}</span>
             </button>
 
@@ -681,7 +681,7 @@ export default function Home() {
               onClick={() => setMobileInsightsOpen(true)}
               className="flex items-center gap-1.5 bg-[#12161f] hover:bg-gray-800 border border-gray-800 text-blue-400 px-3 py-2 rounded-xl text-xs font-semibold transition"
             >
-              <span>📊</span>
+              <span>??</span>
               <span>Top Today</span>
             </button>
           </div>
@@ -690,7 +690,7 @@ export default function Home() {
           <div className="flex items-center gap-1.5 mb-6 bg-[#0b0e14] p-1.5 rounded-xl border border-gray-800/80 w-fit flex-wrap">
             {[
               { key: 'trending', label: 'Hot' },
-              { key: 'ai-scored', label: '✨ AI Scored' },
+              { key: 'ai-scored', label: '? AI Scored' },
               { key: 'new', label: 'New' },
               { key: 'top', label: 'Top' },
               { key: 'discussed', label: 'Most Discussed' },
@@ -722,7 +722,7 @@ export default function Home() {
               <span className="bg-blue-900/60 border border-blue-700/60 text-blue-300 px-2.5 py-0.5 rounded-full text-xs font-semibold flex items-center gap-1">
                 {category}
                 <button onClick={() => handleCategoryChange(null)} className="hover:text-white ml-1">
-                  ✕
+                  ?
                 </button>
               </span>
             </div>
@@ -733,7 +733,7 @@ export default function Home() {
             <div className="mb-6 bg-[#0b0e14] border border-gray-800/90 rounded-2xl p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shadow-sm">
               <div className="flex items-center gap-3 flex-1">
                 <div className="h-9 w-9 rounded-full bg-blue-600/20 border border-blue-500/30 text-blue-400 flex items-center justify-center text-base shrink-0">
-                  📰
+                  ??
                 </div>
                 <button
                   type="button"
@@ -844,7 +844,7 @@ export default function Home() {
                 onClick={() => setMobileFeedsOpen(false)}
                 className="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-800 text-xs"
               >
-                ✕
+                ?
               </button>
             </div>
 
@@ -913,7 +913,7 @@ export default function Home() {
                 onClick={() => setMobileInsightsOpen(false)}
                 className="text-gray-400 hover:text-white p-1.5 rounded-lg hover:bg-gray-800 text-xs"
               >
-                ✕
+                ?
               </button>
             </div>
             {renderInsightsWidgets()}
@@ -939,7 +939,7 @@ export default function Home() {
                 onClick={handleCloseModal}
                 className="text-gray-400 hover:text-white p-1 rounded-lg hover:bg-gray-800 transition text-sm"
               >
-                ✕
+                ?
               </button>
             </div>
             <ArticleCard
